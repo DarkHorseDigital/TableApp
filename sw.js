@@ -1,63 +1,59 @@
-// При каждом обновлении index.html меняйте эту версию (например, v4, v5 и т.д.)
-const CACHE_NAME = 'tableapp-v1'; 
-
-// Кэшируем только тяжелую статику. index.html сюда НЕ добавляем!
+const CACHE_NAME = 'amg005-calc-v3';
 const ASSETS = [
-  'manifest.json',
-  'icon.png'
+  './',
+  './index.html',
+  './manifest.json',
+  './icon.png'
 ];
 
-self.addEventListener('install', (e) => {
-  e.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS))
-  );
-});
-
-// АКТИВАЦИЯ: Полностью удаляем старые версии кэша из памяти смартфона
-self.addEventListener('activate', (e) => {
-  e.waitUntil(
-    caches.keys().then((keys) => {
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(CACHE_NAME).then((cache) => {
       return Promise.all(
-        keys.map((key) => {
-          if (key !== CACHE_NAME) {
-            return caches.delete(key);
-          }
-        })
+        ASSETS.map((url) =>
+          fetch(new Request(url, { cache: 'reload' })).then((response) => {
+            if (!response.ok) throw new Error('Failed to fetch ' + url);
+            return cache.put(url, response);
+          })
+        )
       );
     })
   );
+  self.skipWaiting();
 });
 
-// Перехват сетевых запросов
-self.addEventListener('fetch', (e) => {
-  // Важно: создаем объект URL, чтобы ваш код ниже работал корректно
-  const url = new URL(e.request.url);
-
-  // Если запрашивают главную страницу — СНАЧАЛА ИДЕМ В СЕТЬ И ИГНОРИРУЕМ КЭШ БРАУЗЕРА
-  if (e.request.mode === 'navigate' || url.pathname.endsWith('index.html') || url.pathname === '/') {
-    e.respondWith(
-      // cache: 'reload' заставляет браузер пробить свой HTTP-кэш и взять файл прямо с сервера!
-      fetch(e.request, { cache: 'reload' })
-        .then((response) => {
-          const copy = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(e.request, copy));
-          return response;
-        })
-        .catch(() => {
-          return caches.match(e.request);
-        })
-    );
-  } else {
-    // Для картинок и манифеста оставляем быструю работу из кэша
-    e.respondWith(
-      caches.match(e.request).then((response) => response || fetch(e.request))
-    );
-  }
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys().then((keys) =>
+      Promise.all(
+        keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))
+      )
+    ).then(() => self.clients.claim())
+  );
 });
 
-// Быстрая активация без ожидания по команде из index.html
-self.addEventListener('message', (e) => {
-  if (e.data && e.data.type === 'SKIP_WAITING') {
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
     self.skipWaiting();
   }
+});
+
+self.addEventListener('fetch', (event) => {
+  if (event.request.method !== 'GET') return;
+
+  event.respondWith(
+    fetch(new Request(event.request, { cache: 'no-cache' }))
+      .then((networkResponse) => {
+        if (networkResponse && networkResponse.ok) {
+          const responseClone = networkResponse.clone();
+          caches.open(CACHE_NAME).then((cache) => {
+            cache.put(event.request, responseClone);
+          });
+        }
+        return networkResponse;
+      })
+      .catch(() => {
+        return caches.match(event.request);
+      })
+  );
 });
